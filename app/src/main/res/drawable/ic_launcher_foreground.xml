@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer portal ring with gap -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28 A26,26 0 1,1 31.5,67"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+    <!-- Secondary subtle orbital arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,54 A26,26 0 0,1 44,30"
+        android:strokeColor="#99FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.5" />
+    <!-- Center Galaxy 4-point star -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,39 C55.5,48 60,52.5 69,54 C60,55.5 55.5,60 54,69 C52.5,60 48,55.5 39,54 C48,52.5 52.5,48 54,39 Z" />
+    <!-- Tiny accent spark -->
+    <path
+        android:fillColor="#FFBCE3FF"
+        android:pathData="M34,35 C34.8,37.8 36.2,39.2 39,40 C36.2,40.8 34.8,42.2 34,45 C33.2,42.2 31.8,40.8 29,40 C31.8,39.2 33.2,37.8 34,35 Z" />
+</vector>

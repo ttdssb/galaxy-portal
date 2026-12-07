@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">星门</string>
+    <string name="trigger_shortcut_label">星门触发</string>
+    <string name="trigger_shortcut_long_label">立即触发星门传送门</string>
+    <string name="accessibility_service_label">星门 · 全屏传送门服务</string>
+    <string name="accessibility_service_description">用于在任意页面静默捕获屏幕内容与视图结构，提供全屏取字炸词、离线 OCR、提图扫码与智能实体卡片直达。所有识别均在本地完成，不上传屏幕图像。</string>
+    <string name="tile_label">星门传送门</string>
+</resources>

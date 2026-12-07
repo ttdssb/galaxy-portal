@@ -1,0 +1,27 @@
+# Local machine SDK paths & secrets (NEVER commit)
+local.properties
+*.keystore
+*.jks
+*.p12
+.env
+.env.*
+
+# Gradle & Android build artifacts
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE & OS files
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local packaged binaries (publish via GitHub Actions / Releases instead)
+dist/
+*.apk
+*.aab

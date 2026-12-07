@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_trigger_shortcut"
+        android:shortcutId="trigger_portal_now"
+        android:shortcutLongLabel="@string/trigger_shortcut_long_label"
+        android:shortcutShortLabel="@string/trigger_shortcut_label">
+        <intent
+            android:action="com.galaxyportal.app.ACTION_TRIGGER_PORTAL"
+            android:targetClass="com.galaxyportal.app.ui.TriggerActivity"
+            android:targetPackage="com.galaxyportal.app" />
+    </shortcut>
+</shortcuts>
