@@ -112,6 +112,15 @@ data class TranslationResult(
     val dictGloss: String? = null
 )
 
+data class TranslatedBlockOverlay(
+    val blockId: String,
+    val bounds: Rect,
+    val originalText: String,
+    val translatedText: String,
+    val bgColorArgb: Int,
+    val isDarkBg: Boolean
+)
+
 data class PortalConfig(
     val edgeHandleEnabled: Boolean = false,
     val edgeSide: EdgeSide = EdgeSide.RIGHT,
@@ -122,6 +131,10 @@ data class PortalConfig(
     val hapticFeedback: Boolean = true,
     val hideHandleInLandscape: Boolean = true,
     val showTriggerLauncherIcon: Boolean = true,
+    val volumeComboTrigger: Boolean = false,
+    val edgePanelDelayMs: Int = 150,
+    val showPunctuationInBigBang: Boolean = false,
+    val autoCloseAfterCopy: Boolean = false,
     val defaultSegmentMode: SegmentMode = SegmentMode.SMART_WORD,
     val defaultSearchEngine: SearchEngine = SearchEngine.BAIDU,
     val autoScanQrCode: Boolean = true

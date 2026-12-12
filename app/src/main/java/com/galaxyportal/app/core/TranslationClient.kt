@@ -1,5 +1,10 @@
 package com.galaxyportal.app.core
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import com.galaxyportal.app.data.ScreenTextBlock
+import com.galaxyportal.app.data.TranslatedBlockOverlay
 import com.galaxyportal.app.data.TranslationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -97,6 +102,113 @@ object TranslationClient {
 
             Result.failure(IllegalStateException("翻译请求失败，请检查网络连接后重试"))
         }
+    }
+
+    /**
+     * Batch-translates on-screen text blocks for full-screen immersive in-place overlay translation.
+     * Uses Microsoft Edge batch JSON API (single HTTP call!) with parallel Google fallback.
+     */
+    suspend fun translateBlocksForOverlay(
+        blocks: List<ScreenTextBlock>,
+        screenshot: Bitmap?,
+        targetLangOverride: String? = null
+    ): Result<List<TranslatedBlockOverlay>> = withContext(Dispatchers.IO) {
+        val candidates = blocks
+            .filter { it.text.trim().length >= 2 }
+            .take(24)
+
+        if (candidates.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("画面中暂无可翻译文字"))
+        }
+
+        val combinedSample = candidates.joinToString(" ") { it.text }
+        val targetLang = targetLangOverride ?: if (TextSegmenter.isPrimarilyChinese(combinedSample)) "en" else "zh-Hans"
+
+        // Batch attempt 1: Edge Translator native batch array (single fast request!)
+        val batchTranslated = runCatching {
+            translateBatchWithEdge(candidates.map { it.text.trim() }, targetLang)
+        }.getOrNull()
+
+        val translatedList = if (batchTranslated != null && batchTranslated.size == candidates.size) {
+            batchTranslated
+        } else {
+            // Fallback: translate in parallel with Google/MyMemory
+            coroutineScope {
+                candidates.map { blk ->
+                    async {
+                        runCatching { translateWithGoogle(blk.text.trim(), targetLang).translatedText }
+                            .getOrElse { blk.text.trim() }
+                    }
+                }.map { it.await() }
+            }
+        }
+
+        val overlays = candidates.mapIndexed { idx, block ->
+            val bgColor = sampleBlockBackgroundColor(screenshot, block.bounds)
+            val luma = (Color.red(bgColor) * 299 + Color.green(bgColor) * 587 + Color.blue(bgColor) * 114) / 1000
+            TranslatedBlockOverlay(
+                blockId = block.id,
+                bounds = block.bounds,
+                originalText = block.text.trim(),
+                translatedText = translatedList.getOrElse(idx) { block.text.trim() },
+                bgColorArgb = bgColor,
+                isDarkBg = luma < 138
+            )
+        }
+        Result.success(overlays)
+    }
+
+    private fun translateBatchWithEdge(texts: List<String>, targetLang: String): List<String> {
+        val token = getEdgeAuthToken()
+        val payload = JSONArray().apply {
+            texts.forEach { put(JSONObject().put("Text", it)) }
+        }.toString()
+        val url = "https://api-edge.cognitive.microsofttranslator.com/translate?from=&to=$targetLang&api-version=3.0"
+
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .header("User-Agent", USER_AGENT)
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+
+        client.newCall(req).execute().use { resp ->
+            if (resp.code == 401) {
+                cachedEdgeToken = null
+                cachedEdgeTokenExpiryMs = 0L
+            }
+            if (!resp.isSuccessful) error("Edge batch HTTP ${resp.code}")
+            val arr = JSONArray(resp.body?.string().orEmpty())
+            val out = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                val translated = item.getJSONArray("translations").getJSONObject(0).getString("text").trim()
+                out += translated
+            }
+            return out
+        }
+    }
+
+    private fun sampleBlockBackgroundColor(screenshot: Bitmap?, bounds: Rect): Int {
+        if (screenshot == null || screenshot.isRecycled) return Color.argb(235, 24, 28, 36)
+        val w = screenshot.width
+        val h = screenshot.height
+        val points = listOf(
+            (bounds.left + 2).coerceIn(0, w - 1) to (bounds.top + 2).coerceIn(0, h - 1),
+            (bounds.right - 2).coerceIn(0, w - 1) to (bounds.top + 2).coerceIn(0, h - 1),
+            (bounds.left + 2).coerceIn(0, w - 1) to (bounds.bottom - 2).coerceIn(0, h - 1),
+            (bounds.right - 2).coerceIn(0, w - 1) to (bounds.bottom - 2).coerceIn(0, h - 1)
+        )
+        var rSum = 0
+        var gSum = 0
+        var bSum = 0
+        points.forEach { (x, y) ->
+            val c = screenshot.getPixel(x, y)
+            rSum += Color.red(c)
+            gSum += Color.green(c)
+            bSum += Color.blue(c)
+        }
+        return Color.argb(242, rSum / points.size, gSum / points.size, bSum / points.size)
     }
 
     private fun getEdgeAuthToken(): String {

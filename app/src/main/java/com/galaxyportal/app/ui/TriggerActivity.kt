@@ -24,7 +24,8 @@ class TriggerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val delayMs = intent?.getLongExtra(EXTRA_DELAY_MS, 250L) ?: 250L
+        val configuredDelay = com.galaxyportal.app.data.PortalPrefs.get(this).edgePanelDelayMs.toLong()
+        val delayMs = intent?.getLongExtra(EXTRA_DELAY_MS, configuredDelay) ?: configuredDelay
         if (PortalAccessibilityService.isServiceActive()) {
             PortalAccessibilityService.requestCapture(
                 delayMs = delayMs,

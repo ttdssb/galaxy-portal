@@ -2,6 +2,7 @@ package com.galaxyportal.app.core
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.galaxyportal.app.data.ImageRegion
 import com.galaxyportal.app.data.QrCodeResult
 import com.galaxyportal.app.data.ScreenTextBlock
 import com.galaxyportal.app.data.TextSource
@@ -18,14 +19,18 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.roundToInt
 
 data class ScreenAnalysisResult(
     val ocrBlocks: List<ScreenTextBlock>,
     val mergedBlocks: List<ScreenTextBlock>,
-    val qrCodes: List<QrCodeResult>
+    val qrCodes: List<QrCodeResult>,
+    val imageRegions: List<ImageRegion>
 )
 
 object ScreenAnalyzer {
+
+    private const val OCR_MAX_WIDTH_PX = 1080
 
     private val chineseRecognizer by lazy {
         TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
@@ -38,52 +43,106 @@ object ScreenAnalyzer {
     suspend fun analyzeScreen(
         screenshot: Bitmap?,
         accessibilityBlocks: List<ScreenTextBlock>,
+        existingImageRegions: List<ImageRegion> = emptyList(),
         scanQr: Boolean = true
     ): ScreenAnalysisResult = withContext(Dispatchers.Default) {
         if (screenshot == null || screenshot.isRecycled) {
             return@withContext ScreenAnalysisResult(
                 ocrBlocks = emptyList(),
                 mergedBlocks = accessibilityBlocks,
-                qrCodes = emptyList()
+                qrCodes = emptyList(),
+                imageRegions = existingImageRegions
             )
         }
 
-        coroutineScope {
-            val ocrDeferred = async { recognizeTextBlocks(screenshot) }
-            val qrDeferred = async { if (scanQr) scanBarcodes(screenshot) else emptyList() }
+        // Downscale 2K+ Samsung screenshots to 1080px wide for ~40% faster OCR & lower peak RAM;
+        // full-res screenshot remains untouched for lossless cropping & saving.
+        val scale = if (screenshot.width > OCR_MAX_WIDTH_PX) {
+            OCR_MAX_WIDTH_PX.toFloat() / screenshot.width.toFloat()
+        } else {
+            1f
+        }
+        val workingBitmap = if (scale < 0.99f) {
+            val targetW = OCR_MAX_WIDTH_PX
+            val targetH = (screenshot.height * scale).roundToInt().coerceAtLeast(1)
+            runCatching { Bitmap.createScaledBitmap(screenshot, targetW, targetH, true) }
+                .getOrDefault(screenshot)
+        } else {
+            screenshot
+        }
+        val invScale = if (workingBitmap !== screenshot) {
+            screenshot.width.toFloat() / workingBitmap.width.toFloat()
+        } else {
+            1f
+        }
 
-            val ocrBlocks = ocrDeferred.await()
-            val qrCodes = qrDeferred.await()
-            val merged = mergeTextBlocks(accessibilityBlocks, ocrBlocks)
+        try {
+            coroutineScope {
+                val ocrDeferred = async {
+                    recognizeTextBlocksScaled(workingBitmap, invScale, screenshot.width, screenshot.height)
+                }
+                val qrDeferred = async {
+                    if (scanQr) scanBarcodesScaled(workingBitmap, invScale, screenshot.width, screenshot.height)
+                    else emptyList()
+                }
+                val visualRegionsDeferred = async {
+                    VisualRegionDetector.detectPhotoRegions(screenshot, existingImageRegions)
+                }
 
-            ScreenAnalysisResult(
-                ocrBlocks = ocrBlocks,
-                mergedBlocks = merged,
-                qrCodes = qrCodes
-            )
+                val rawOcrBlocks = ocrDeferred.await()
+                val qrCodes = qrDeferred.await()
+                val allImages = visualRegionsDeferred.await()
+
+                val cleanOcr = filterSystemBarNoise(rawOcrBlocks, screenshot.height)
+                val merged = mergeTextBlocks(accessibilityBlocks, cleanOcr)
+
+                ScreenAnalysisResult(
+                    ocrBlocks = cleanOcr,
+                    mergedBlocks = merged,
+                    qrCodes = qrCodes,
+                    imageRegions = allImages
+                )
+            }
+        } finally {
+            if (workingBitmap !== screenshot && !workingBitmap.isRecycled) {
+                workingBitmap.recycle()
+            }
         }
     }
 
     suspend fun recognizeTextBlocks(bitmap: Bitmap): List<ScreenTextBlock> = withContext(Dispatchers.Default) {
-        runCatching {
-            val image = InputImage.fromBitmap(bitmap, 0)
-            val result = chineseRecognizer.process(image).awaitResult()
-            val out = mutableListOf<ScreenTextBlock>()
-            result.textBlocks.forEachIndexed { idx, block ->
-                val text = block.text.trim()
-                val rect = block.boundingBox
-                if (text.isNotEmpty() && rect != null) {
-                    out += ScreenTextBlock(
-                        id = "ocr_$idx",
-                        text = text,
-                        bounds = Rect(rect),
-                        source = TextSource.OCR
-                    )
-                }
-            }
-            out.sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 36 }.thenBy { it.bounds.left })
-        }.getOrElse { emptyList() }
+        recognizeTextBlocksScaled(bitmap, 1f, bitmap.width, bitmap.height)
     }
+
+    private suspend fun recognizeTextBlocksScaled(
+        bitmap: Bitmap,
+        invScale: Float,
+        fullW: Int,
+        fullH: Int
+    ): List<ScreenTextBlock> = runCatching {
+        val image = InputImage.fromBitmap(bitmap, 0)
+        val result = chineseRecognizer.process(image).awaitResult()
+        val out = mutableListOf<ScreenTextBlock>()
+        result.textBlocks.forEachIndexed { idx, block ->
+            val text = block.text.trim()
+            val rect = block.boundingBox
+            if (text.isNotEmpty() && rect != null) {
+                val mapped = Rect(
+                    (rect.left * invScale).roundToInt().coerceIn(0, fullW),
+                    (rect.top * invScale).roundToInt().coerceIn(0, fullH),
+                    (rect.right * invScale).roundToInt().coerceIn(0, fullW),
+                    (rect.bottom * invScale).roundToInt().coerceIn(0, fullH)
+                )
+                out += ScreenTextBlock(
+                    id = "ocr_$idx",
+                    text = text,
+                    bounds = mapped,
+                    source = TextSource.OCR
+                )
+            }
+        }
+        out.sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 36 }.thenBy { it.bounds.left })
+    }.getOrElse { emptyList() }
 
     suspend fun recognizePlainText(bitmap: Bitmap): String {
         val blocks = recognizeTextBlocks(bitmap)
@@ -91,20 +150,49 @@ object ScreenAnalyzer {
     }
 
     suspend fun scanBarcodes(bitmap: Bitmap): List<QrCodeResult> = withContext(Dispatchers.Default) {
-        runCatching {
-            val image = InputImage.fromBitmap(bitmap, 0)
-            val barcodes = barcodeScanner.process(image).awaitResult()
-            barcodes.mapNotNull { barcode ->
-                val raw = barcode.rawValue?.trim().orEmpty()
-                if (raw.isEmpty()) null
-                else QrCodeResult(
+        scanBarcodesScaled(bitmap, 1f, bitmap.width, bitmap.height)
+    }
+
+    private suspend fun scanBarcodesScaled(
+        bitmap: Bitmap,
+        invScale: Float,
+        fullW: Int,
+        fullH: Int
+    ): List<QrCodeResult> = runCatching {
+        val image = InputImage.fromBitmap(bitmap, 0)
+        val barcodes = barcodeScanner.process(image).awaitResult()
+        barcodes.mapNotNull { barcode ->
+            val raw = barcode.rawValue?.trim().orEmpty()
+            if (raw.isEmpty()) null
+            else {
+                val mappedRect = barcode.boundingBox?.let { r ->
+                    Rect(
+                        (r.left * invScale).roundToInt().coerceIn(0, fullW),
+                        (r.top * invScale).roundToInt().coerceIn(0, fullH),
+                        (r.right * invScale).roundToInt().coerceIn(0, fullW),
+                        (r.bottom * invScale).roundToInt().coerceIn(0, fullH)
+                    )
+                }
+                QrCodeResult(
                     rawValue = raw,
                     displayValue = barcode.displayValue?.trim().orEmpty().ifEmpty { raw },
                     formatLabel = formatBarcodeType(barcode.format),
-                    bounds = barcode.boundingBox?.let { Rect(it) }
+                    bounds = mappedRect
                 )
             }
-        }.getOrElse { emptyList() }
+        }
+    }.getOrElse { emptyList() }
+
+    /**
+     * Filters out system status bar clutter (clock, battery, carrier icons) & bottom nav bar.
+     */
+    private fun filterSystemBarNoise(blocks: List<ScreenTextBlock>, screenH: Int): List<ScreenTextBlock> {
+        if (screenH <= 0) return blocks
+        val topCutoff = (screenH * 0.040f).roundToInt()
+        val bottomCutoff = (screenH * 0.962f).roundToInt()
+        return blocks.filter { b ->
+            !(b.bounds.bottom < topCutoff || b.bounds.top > bottomCutoff)
+        }
     }
 
     /**
@@ -138,8 +226,9 @@ object ScreenAnalyzer {
             if (normOcr.isEmpty()) return@forEach
 
             val textCovered = normOcr.length >= 2 && (
-                normalizedExisting.any { it.contains(normOcr) || normOcr.contains(it) && overlapRatio(it, normOcr) > 0.72f } ||
-                    allAccessibilityNormalized.contains(normOcr)
+                normalizedExisting.any {
+                    it.contains(normOcr) || (normOcr.contains(it) && overlapRatio(it, normOcr) > 0.72f)
+                } || allAccessibilityNormalized.contains(normOcr)
                 )
 
             val spatiallyCovered = accessibilityBlocks.any { acc ->

@@ -23,6 +23,10 @@ object PortalPrefs {
     private const val KEY_SEGMENT_MODE = "segment_mode"
     private const val KEY_SEARCH_ENGINE = "search_engine"
     private const val KEY_AUTO_QR = "auto_qr"
+    private const val KEY_VOLUME_COMBO = "volume_combo"
+    private const val KEY_EDGE_PANEL_DELAY = "edge_panel_delay_ms"
+    private const val KEY_SHOW_PUNCTUATION = "show_punctuation"
+    private const val KEY_AUTO_CLOSE_COPY = "auto_close_copy"
     private const val KEY_MIGRATED_NO_FLOAT_V110 = "migrated_no_float_v110"
 
     private val _config = MutableStateFlow(PortalConfig())
@@ -101,6 +105,10 @@ object PortalPrefs {
             hapticFeedback = sp.getBoolean(KEY_HAPTIC, true),
             hideHandleInLandscape = sp.getBoolean(KEY_HIDE_LANDSCAPE, true),
             showTriggerLauncherIcon = showTriggerAlias,
+            volumeComboTrigger = sp.getBoolean(KEY_VOLUME_COMBO, false),
+            edgePanelDelayMs = sp.getInt(KEY_EDGE_PANEL_DELAY, 150).coerceIn(60, 480),
+            showPunctuationInBigBang = sp.getBoolean(KEY_SHOW_PUNCTUATION, false),
+            autoCloseAfterCopy = sp.getBoolean(KEY_AUTO_CLOSE_COPY, false),
             defaultSegmentMode = segMode,
             defaultSearchEngine = SearchEngine.fromId(sp.getString(KEY_SEARCH_ENGINE, SearchEngine.BAIDU.id)),
             autoScanQrCode = sp.getBoolean(KEY_AUTO_QR, true)
@@ -118,6 +126,10 @@ object PortalPrefs {
             .putBoolean(KEY_HAPTIC, c.hapticFeedback)
             .putBoolean(KEY_HIDE_LANDSCAPE, c.hideHandleInLandscape)
             .putBoolean(KEY_TRIGGER_ALIAS, c.showTriggerLauncherIcon)
+            .putBoolean(KEY_VOLUME_COMBO, c.volumeComboTrigger)
+            .putInt(KEY_EDGE_PANEL_DELAY, c.edgePanelDelayMs)
+            .putBoolean(KEY_SHOW_PUNCTUATION, c.showPunctuationInBigBang)
+            .putBoolean(KEY_AUTO_CLOSE_COPY, c.autoCloseAfterCopy)
             .putString(KEY_SEGMENT_MODE, c.defaultSegmentMode.name)
             .putString(KEY_SEARCH_ENGINE, c.defaultSearchEngine.id)
             .putBoolean(KEY_AUTO_QR, c.autoScanQrCode)

@@ -5,9 +5,14 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Display
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -62,6 +67,9 @@ class PortalAccessibilityService : AccessibilityService() {
     private var lastCaptureTimestampMs: Long = 0L
 
     private var edgeOverlay: EdgeHandleOverlay? = null
+    private var volumeUpPressedAtMs: Long = 0L
+    private var volumeDownPressedAtMs: Long = 0L
+    private var volumeComboConsumed: Boolean = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -92,6 +100,61 @@ class PortalAccessibilityService : AccessibilityService() {
         // Required override
     }
 
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event == null) return false
+        val cfg = PortalPrefs.config.value
+        if (!cfg.volumeComboTrigger) return false
+
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return false
+        }
+
+        val now = System.currentTimeMillis()
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (code == KeyEvent.KEYCODE_VOLUME_UP) volumeUpPressedAtMs = now
+                if (code == KeyEvent.KEYCODE_VOLUME_DOWN) volumeDownPressedAtMs = now
+
+                val bothRecent = volumeUpPressedAtMs > 0L &&
+                    volumeDownPressedAtMs > 0L &&
+                    kotlin.math.abs(volumeUpPressedAtMs - volumeDownPressedAtMs) <= 240L
+
+                if (bothRecent && !volumeComboConsumed) {
+                    volumeComboConsumed = true
+                    performQuickHaptic(cfg.hapticFeedback)
+                    triggerPortalCapture(delayMs = 45L, waitForSystemPanels = false)
+                    return true
+                }
+            }
+
+            KeyEvent.ACTION_UP -> {
+                if (code == KeyEvent.KEYCODE_VOLUME_UP) volumeUpPressedAtMs = 0L
+                if (code == KeyEvent.KEYCODE_VOLUME_DOWN) volumeDownPressedAtMs = 0L
+                if (volumeUpPressedAtMs == 0L && volumeDownPressedAtMs == 0L) {
+                    val wasConsumed = volumeComboConsumed
+                    volumeComboConsumed = false
+                    if (wasConsumed) return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun performQuickHaptic(enabled: Boolean) {
+        if (!enabled) return
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(VIBRATOR_SERVICE) as Vibrator
+            }
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         edgeOverlay?.onConfigurationChanged()
@@ -119,7 +182,7 @@ class PortalAccessibilityService : AccessibilityService() {
 
         mainHandler.postDelayed({
             if (waitForSystemPanels) {
-                waitUntilEdgePanelAndShadeDismissed(remainingChecks = 11)
+                waitUntilEdgePanelAndShadeDismissed(remainingChecks = 14)
             } else {
                 performCaptureNow()
             }
@@ -133,13 +196,13 @@ class PortalAccessibilityService : AccessibilityService() {
      */
     private fun waitUntilEdgePanelAndShadeDismissed(remainingChecks: Int) {
         if (remainingChecks <= 0 || !isSystemPanelOrTriggerObstructing()) {
-            // Brief settle delay so One UI's background dim/blur fade-out finishes cleanly
-            mainHandler.postDelayed({ performCaptureNow() }, 100L)
+            // Crisp settle delay so One UI's background dim/blur fade-out clears cleanly
+            mainHandler.postDelayed({ performCaptureNow() }, 55L)
             return
         }
         mainHandler.postDelayed({
             waitUntilEdgePanelAndShadeDismissed(remainingChecks - 1)
-        }, 65L)
+        }, 38L)
     }
 
     private fun isSystemPanelOrTriggerObstructing(): Boolean {
@@ -339,7 +402,10 @@ class PortalAccessibilityService : AccessibilityService() {
                     else -> ""
                 }
 
-                if (rawText.isNotEmpty() && !isNoiseUiLabel(rawText)) {
+                val inSystemChrome = clamped.bottom < (screenH * 0.042f) ||
+                    clamped.top > (screenH * 0.955f)
+
+                if (rawText.isNotEmpty() && !inSystemChrome && !isNoiseUiLabel(rawText)) {
                     val key = "${clamped.top / 24}:${rawText}"
                     if (seenTexts.add(key)) {
                         textBlocks += ScreenTextBlock(

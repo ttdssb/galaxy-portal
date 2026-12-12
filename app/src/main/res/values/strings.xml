@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">星门</string>
+    <string name="share_intake_label">星门传送门</string>
     <string name="trigger_shortcut_label">星门触发</string>
     <string name="trigger_shortcut_long_label">立即触发星门传送门</string>
     <string name="accessibility_service_label">星门 · 全屏传送门服务</string>

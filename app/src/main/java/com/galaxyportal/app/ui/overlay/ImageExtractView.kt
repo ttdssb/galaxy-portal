@@ -85,6 +85,7 @@ private enum class CropDragHandle {
 fun ImageExtractView(
     screenshot: Bitmap?,
     detectedRegions: List<ImageRegion>,
+    initialSelectedRegion: ImageRegion? = null,
     onExtractedOcrText: (String) -> Unit,
     onQrCodesFound: (List<QrCodeResult>) -> Unit
 ) {
@@ -92,22 +93,22 @@ fun ImageExtractView(
     val scope = rememberCoroutineScope()
 
     // Normalized crop box in image coordinates [0f..1f]
-    val initialRect = remember(screenshot, detectedRegions) {
-        val first = detectedRegions.firstOrNull()
-        if (screenshot != null && first != null && screenshot.width > 0 && screenshot.height > 0) {
+    val targetInitial = initialSelectedRegion ?: detectedRegions.firstOrNull()
+    val initialRect = remember(screenshot, targetInitial) {
+        if (screenshot != null && targetInitial != null && screenshot.width > 0 && screenshot.height > 0) {
             NormalizedRect(
-                left = (first.bounds.left.toFloat() / screenshot.width).coerceIn(0f, 0.9f),
-                top = (first.bounds.top.toFloat() / screenshot.height).coerceIn(0f, 0.9f),
-                right = (first.bounds.right.toFloat() / screenshot.width).coerceIn(0.1f, 1f),
-                bottom = (first.bounds.bottom.toFloat() / screenshot.height).coerceIn(0.1f, 1f)
+                left = (targetInitial.bounds.left.toFloat() / screenshot.width).coerceIn(0f, 0.9f),
+                top = (targetInitial.bounds.top.toFloat() / screenshot.height).coerceIn(0f, 0.9f),
+                right = (targetInitial.bounds.right.toFloat() / screenshot.width).coerceIn(0.1f, 1f),
+                bottom = (targetInitial.bounds.bottom.toFloat() / screenshot.height).coerceIn(0.1f, 1f)
             )
         } else {
             NormalizedRect(0.10f, 0.18f, 0.90f, 0.68f)
         }
     }
 
-    var cropRect by remember(screenshot) { mutableStateOf(initialRect) }
-    var selectedRegionId by remember(screenshot) { mutableStateOf(detectedRegions.firstOrNull()?.id) }
+    var cropRect by remember(screenshot, targetInitial) { mutableStateOf(initialRect) }
+    var selectedRegionId by remember(screenshot, targetInitial) { mutableStateOf(targetInitial?.id) }
     var isBusy by remember { mutableStateOf(false) }
     var busyLabel by remember { mutableStateOf("") }
     var scannedQrBanner by remember { mutableStateOf<QrCodeResult?>(null) }

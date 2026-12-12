@@ -292,6 +292,27 @@ private fun OneUiHomeScreen(
 
                 CardDivider()
                 SwitchRow(
+                    title = "音量上 + 音量下同时按极速触发（零延迟）",
+                    subtitle = "零悬浮窗、无需拉侧边栏，任意界面同时轻按音量上下键即可 50ms 原地秒出（最接近小米手感）",
+                    checked = config.volumeComboTrigger,
+                    onCheckedChange = { checked ->
+                        PortalPrefs.update(context) { it.copy(volumeComboTrigger = checked) }
+                    }
+                )
+
+                CardDivider()
+                SliderRow(
+                    label = "侧屏面板退场等待时间（动画 0.5x 可调低）",
+                    valueText = "${config.edgePanelDelayMs} ms",
+                    value = config.edgePanelDelayMs.toFloat(),
+                    valueRange = 60f..400f,
+                    onValueChange = { v ->
+                        PortalPrefs.update(context) { it.copy(edgePanelDelayMs = v.roundToInt()) }
+                    }
+                )
+
+                CardDivider()
+                SwitchRow(
                     title = "启用「星门触发」快捷应用入口（推荐开启）",
                     subtitle = "用于添加到三星自带侧屏面板、One Hand Operation+ 或日常程序；不需要时也可关闭隐藏",
                     checked = config.showTriggerLauncherIcon,
@@ -458,10 +479,30 @@ private fun OneUiHomeScreen(
                 CardDivider()
                 SwitchRow(
                     title = "识屏时自动扫描二维码",
-                    subtitle = "画面含二维码或条码时，自动在顶部生成直达卡片",
+                    subtitle = "画面含二维码或条码时，自动在画面上与顶部生成直达按钮",
                     checked = config.autoScanQrCode,
                     onCheckedChange = { checked ->
                         PortalPrefs.update(context) { it.copy(autoScanQrCode = checked) }
+                    }
+                )
+
+                CardDivider()
+                SwitchRow(
+                    title = "炸词默认保留标点符号",
+                    subtitle = "关闭时词块更清爽；在炸词气泡内也可随时点「标点」临时切换",
+                    checked = config.showPunctuationInBigBang,
+                    onCheckedChange = { checked ->
+                        PortalPrefs.update(context) { it.copy(showPunctuationInBigBang = checked) }
+                    }
+                )
+
+                CardDivider()
+                SwitchRow(
+                    title = "复制文字后自动关闭传送门",
+                    subtitle = "点「复制」或「复制译文」后立即返回原应用，一步到位",
+                    checked = config.autoCloseAfterCopy,
+                    onCheckedChange = { checked ->
+                        PortalPrefs.update(context) { it.copy(autoCloseAfterCopy = checked) }
                     }
                 )
             }
@@ -561,7 +602,7 @@ private fun OneUiHomeScreen(
         // Footer version note
         item {
             Text(
-                text = "星门 v1.1.0 · 文本提取与 OCR/扫码均在设备本地离线完成，翻译仅在点击「翻译」时发送选中文字",
+                text = "星门 v2.0.0 · 亦支持在相册/微信/浏览器中「分享图片或文字 → 星门传送门」及系统划词直达",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

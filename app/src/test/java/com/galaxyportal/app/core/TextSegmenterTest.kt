@@ -43,4 +43,14 @@ class TextSegmenterTest {
         assertTrue(TextSegmenter.isPrimarilyChinese("小米传送门复刻版"))
         assertFalse(TextSegmenter.isPrimarilyChinese("Galaxy Portal for Samsung One UI"))
     }
+
+    @Test
+    fun respectsIncludePunctuationToggle() {
+        val withoutPunct = TextSegmenter.segment("你好，三星！", SegmentMode.SMART_WORD, includePunctuation = false)
+        val withPunct = TextSegmenter.segment("你好，三星！", SegmentMode.SMART_WORD, includePunctuation = true)
+
+        assertFalse("Comma should be omitted when disabled", withoutPunct.any { it.text == "，" })
+        assertTrue("Comma should be kept when enabled", withPunct.any { it.text == "，" })
+        assertTrue("Exclamation should be kept when enabled", withPunct.any { it.text == "！" })
+    }
 }

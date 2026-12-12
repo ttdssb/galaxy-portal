@@ -9,7 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
@@ -43,10 +45,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QrCode2
@@ -104,16 +106,21 @@ fun BigBangSheet(
     entities: List<SmartEntity>,
     isAnalyzing: Boolean,
     segmentMode: SegmentMode,
+    showPunctuation: Boolean,
     textSource: TextSource,
     hasOcrBlocks: Boolean,
     hasAccessibilityBlocks: Boolean,
     scopedSourceLabel: String?,
+    isFocusedBubble: Boolean,
+    hasScreenshotBackdrop: Boolean,
     defaultSearchEngine: SearchEngine,
     hapticEnabled: Boolean,
     isTranslating: Boolean,
     translationResult: TranslationResult?,
     translationError: String?,
+    onBackToCanvas: () -> Unit,
     onSegmentModeToggle: () -> Unit,
+    onTogglePunctuation: () -> Unit,
     onTextSourceChange: (TextSource) -> Unit,
     onClearScope: () -> Unit,
     onTranslate: (String, String?) -> Unit,
@@ -124,16 +131,25 @@ fun BigBangSheet(
     onShare: (String) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val tokens = remember(rawText, segmentMode) {
-        TextSegmenter.segment(rawText, mode = segmentMode, includePunctuation = false)
+    val tokens = remember(rawText, segmentMode, showPunctuation) {
+        TextSegmenter.segment(rawText, mode = segmentMode, includePunctuation = showPunctuation)
     }
     val selectableTokens = remember(tokens) { tokens.filter { !it.isLineBreak } }
+    val tokenIndexMap = remember(selectableTokens) {
+        selectableTokens.mapIndexed { idx, t -> t.id to idx }.toMap()
+    }
 
-    var selectedIds by remember(rawText, segmentMode) { mutableStateOf<Set<Int>>(emptySet()) }
+    var selectedIds by remember(rawText, segmentMode, showPunctuation) { mutableStateOf<Set<Int>>(emptySet()) }
     var isEditing by remember(rawText) { mutableStateOf(false) }
     var editBuffer by remember(rawText) { mutableStateOf(rawText) }
-    var isExpanded by remember { mutableStateOf(false) }
+    var isExpanded by remember(isFocusedBubble) { mutableStateOf(false) }
     var showEngineBar by remember { mutableStateOf(false) }
+
+    // Xiaomi-style single-finger continuous range drag mode:
+    // Automatically ON for focused paragraph bubbles so you can sweep ANY direction instantly without long-press!
+    var freeDragSelectMode by remember(rawText, isFocusedBubble) {
+        mutableStateOf(isFocusedBubble && selectableTokens.size <= 54)
+    }
 
     val selectedTokens = remember(selectableTokens, selectedIds) {
         selectableTokens.filter { it.id in selectedIds }
@@ -157,10 +173,28 @@ fun BigBangSheet(
         }
     }
 
-    val chipBounds = remember(rawText, segmentMode) { mutableStateMapOf<Int, Rect>() }
+    val chipBounds = remember(rawText, segmentMode, showPunctuation) { mutableStateMapOf<Int, Rect>() }
 
     fun findTokenAt(pos: Offset): Int? {
         return chipBounds.entries.firstOrNull { (_, rect) -> rect.contains(pos) }?.key
+    }
+
+    fun applyContiguousRange(
+        baseSelection: Set<Int>,
+        anchorIdx: Int,
+        currentIdx: Int,
+        selectRange: Boolean
+    ): Set<Int> {
+        val lo = minOf(anchorIdx, currentIdx).coerceIn(0, selectableTokens.lastIndex)
+        val hi = maxOf(anchorIdx, currentIdx).coerceIn(0, selectableTokens.lastIndex)
+        val rangeIds = (lo..hi).map { selectableTokens[it].id }.toSet()
+        return if (selectRange) baseSelection + rangeIds else baseSelection - rangeIds
+    }
+
+    val sheetFraction = when {
+        isExpanded -> 0.88f
+        isFocusedBubble -> 0.58f
+        else -> 0.74f
     }
 
     Box(
@@ -170,29 +204,53 @@ fun BigBangSheet(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(if (isExpanded) 0.87f else 0.72f)
-                // Consume touches so tapping sheet does not close overlay
+                .fillMaxHeight(sheetFraction)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 ),
             shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
             tonalElevation = 8.dp,
-            shadowElevation = 20.dp
+            shadowElevation = 22.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
             ) {
-                // One UI top drag handle + expand/collapse button
+                // Header Row: Back to Screen Canvas + Drag Handle + Expand
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 4.dp, start = 18.dp, end = 14.dp)
+                        .padding(top = 10.dp, bottom = 4.dp, start = 14.dp, end = 14.dp)
                 ) {
+                    if (hasScreenshotBackdrop) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onBackToCanvas)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "返回画面",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "返回画面",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -203,64 +261,121 @@ fun BigBangSheet(
                             .clickable { isExpanded = !isExpanded }
                     )
 
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        verticalAlignment = Alignment.CenterVertically
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                        contentDescription = "展开或收起",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable { isExpanded = !isExpanded }
+                            .padding(2.dp)
+                    )
+                }
+
+                // Live Selected Text Preview Pill (instant feedback like Xiaomi Portal!)
+                if (!isEditing && selectableTokens.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (selectedIds.isNotEmpty()) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        }
                     ) {
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
-                            contentDescription = "展开或收起",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
                             modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .clickable { isExpanded = !isExpanded }
-                                .padding(2.dp)
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (selectedIds.isNotEmpty()) {
+                                    activeText
+                                } else {
+                                    if (freeDragSelectMode) "单指直接划过词块连选 · 未选词时默认操作本段全文"
+                                    else "点选或横向划过词块 · 可切「划选模式」自由跨行拖选"
+                                },
+                                color = if (selectedIds.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = if (selectedIds.isNotEmpty()) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selectedIds.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onCopyAndOptionallyClose(activeText) }
+                                ) {
+                                    Text(
+                                        text = "复制(${activeText.length})",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                // 1. Smart Entity Portal Cards Rail ("智能直达卡片")
+                // 1. Smart Entity Portal Cards Rail
                 AnimatedVisibility(
                     visible = entities.isNotEmpty(),
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(entities, key = { it.id }) { entity ->
-                                EntityPortalCard(
-                                    entity = entity,
-                                    onClick = { onEntityClick(entity) }
-                                )
-                            }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(entities, key = { it.id }) { entity ->
+                            EntityPortalCard(
+                                entity = entity,
+                                onClick = { onEntityClick(entity) }
+                            )
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
                     }
                 }
 
-                // 2. Big Bang Toolbar (Select All / Clear / Split Mode / Edit / Source Switcher)
+                // 2. Crisp Big Bang Toolbar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     if (scopedSourceLabel != null) {
                         ToolbarPill(
-                            label = "$scopedSourceLabel ×",
+                            label = "全屏文字",
                             selected = true,
                             onClick = onClearScope
                         )
                     }
+
+                    ToolbarPill(
+                        label = if (freeDragSelectMode) "划选模式:开" else "滑动划选",
+                        icon = Icons.Rounded.Gesture,
+                        selected = freeDragSelectMode,
+                        onClick = { freeDragSelectMode = !freeDragSelectMode }
+                    )
 
                     ToolbarPill(
                         label = if (selectedIds.size == selectableTokens.size && selectableTokens.isNotEmpty()) "取消全选" else "全选",
@@ -277,27 +392,32 @@ fun BigBangSheet(
 
                     if (selectedIds.isNotEmpty()) {
                         ToolbarPill(
-                            label = "清空(${selectedIds.size})",
+                            label = "清空",
                             selected = false,
                             onClick = { selectedIds = emptySet() }
                         )
                     }
 
                     ToolbarPill(
-                        label = if (segmentMode == SegmentMode.SMART_WORD) "按字拆分" else "智能分词",
+                        label = if (segmentMode == SegmentMode.SMART_WORD) "按字拆" else "智能分词",
                         icon = Icons.Rounded.SwapHoriz,
                         selected = segmentMode == SegmentMode.SINGLE_CHAR,
                         onClick = onSegmentModeToggle
                     )
 
                     ToolbarPill(
-                        label = if (isEditing) "返回炸词" else "编辑",
+                        label = "标点",
+                        selected = showPunctuation,
+                        onClick = onTogglePunctuation
+                    )
+
+                    ToolbarPill(
+                        label = if (isEditing) "回炸词" else "编辑",
                         icon = Icons.Rounded.Edit,
                         selected = isEditing,
                         onClick = { isEditing = !isEditing }
                     )
 
-                    // Source switcher when both OCR and Accessibility are present
                     if (hasOcrBlocks && hasAccessibilityBlocks && scopedSourceLabel == null) {
                         val nextSource = when (textSource) {
                             TextSource.MERGED -> TextSource.OCR
@@ -358,7 +478,7 @@ fun BigBangSheet(
                                         modifier = Modifier.size(34.dp)
                                     )
                                     Text(
-                                        text = "未检测到文字，可切换顶部「提图识图」框选图片或扫码",
+                                        text = "暂未检测到文字，可返回画面直接框选图片或扫码",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
@@ -367,109 +487,130 @@ fun BigBangSheet(
                         }
 
                         else -> {
-                            var sweepTargetState by remember { mutableStateOf(true) }
-                            var lastHitId by remember { mutableStateOf<Int?>(null) }
+                            var dragAnchorIdx by remember { mutableStateOf<Int?>(null) }
+                            var dragSelectTarget by remember { mutableStateOf(true) }
+                            var dragBaseSelection by remember { mutableStateOf<Set<Int>>(emptySet()) }
+                            var lastHitIdx by remember { mutableStateOf<Int?>(null) }
+
+                            val scrollState = rememberScrollState()
+                            val scrollModifier = if (freeDragSelectMode) {
+                                Modifier.fillMaxSize()
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(scrollState)
+                            }
 
                             Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 12.dp)
+                                modifier = scrollModifier.padding(top = 4.dp, bottom = 10.dp)
                             ) {
-                                // Subtle usage hint
-                                Text(
-                                    text = if (selectedIds.isEmpty()) {
-                                        "点击词块或横向/长按划选 · 未选词时操作默认作用于全文"
-                                    } else {
-                                        "已选：${activeText.take(48)}${if (activeText.length > 48) "…" else ""}"
-                                    },
-                                    color = if (selectedIds.isEmpty()) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(bottom = 8.dp)
-                                )
+                                val gestureModifier = if (freeDragSelectMode) {
+                                    Modifier.pointerInput(rawText, segmentMode, showPunctuation, "free_drag") {
+                                        detectDragGestures(
+                                            onDragStart = { offset ->
+                                                val hitId = findTokenAt(offset)
+                                                val idx = hitId?.let { tokenIndexMap[it] }
+                                                if (hitId != null && idx != null) {
+                                                    dragAnchorIdx = idx
+                                                    lastHitIdx = idx
+                                                    dragBaseSelection = selectedIds
+                                                    dragSelectTarget = hitId !in selectedIds
+                                                    selectedIds = applyContiguousRange(
+                                                        dragBaseSelection,
+                                                        idx,
+                                                        idx,
+                                                        dragSelectTarget
+                                                    )
+                                                    if (hapticEnabled) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                dragAnchorIdx = null
+                                                lastHitIdx = null
+                                            },
+                                            onDragCancel = {
+                                                dragAnchorIdx = null
+                                                lastHitIdx = null
+                                            },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                val hitId = findTokenAt(change.position)
+                                                val idx = hitId?.let { tokenIndexMap[it] }
+                                                val anchor = dragAnchorIdx
+                                                if (idx != null && anchor != null && idx != lastHitIdx) {
+                                                    lastHitIdx = idx
+                                                    selectedIds = applyContiguousRange(
+                                                        dragBaseSelection,
+                                                        anchor,
+                                                        idx,
+                                                        dragSelectTarget
+                                                    )
+                                                    if (hapticEnabled) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    Modifier.pointerInput(rawText, segmentMode, showPunctuation, "horiz_drag") {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { offset ->
+                                                val hitId = findTokenAt(offset)
+                                                val idx = hitId?.let { tokenIndexMap[it] }
+                                                if (hitId != null && idx != null) {
+                                                    dragAnchorIdx = idx
+                                                    lastHitIdx = idx
+                                                    dragBaseSelection = selectedIds
+                                                    dragSelectTarget = hitId !in selectedIds
+                                                    selectedIds = applyContiguousRange(
+                                                        dragBaseSelection,
+                                                        idx,
+                                                        idx,
+                                                        dragSelectTarget
+                                                    )
+                                                    if (hapticEnabled) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                dragAnchorIdx = null
+                                                lastHitIdx = null
+                                            },
+                                            onDragCancel = {
+                                                dragAnchorIdx = null
+                                                lastHitIdx = null
+                                            },
+                                            onHorizontalDrag = { change, _ ->
+                                                val hitId = findTokenAt(change.position)
+                                                val idx = hitId?.let { tokenIndexMap[it] }
+                                                val anchor = dragAnchorIdx
+                                                if (idx != null && anchor != null && idx != lastHitIdx) {
+                                                    lastHitIdx = idx
+                                                    selectedIds = applyContiguousRange(
+                                                        dragBaseSelection,
+                                                        anchor,
+                                                        idx,
+                                                        dragSelectTarget
+                                                    )
+                                                    if (hapticEnabled) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
 
                                 FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .pointerInput(rawText, segmentMode) {
-                                            detectHorizontalDragGestures(
-                                                onDragStart = { offset ->
-                                                    val hit = findTokenAt(offset)
-                                                    if (hit != null) {
-                                                        sweepTargetState = hit !in selectedIds
-                                                        selectedIds = if (sweepTargetState) {
-                                                            selectedIds + hit
-                                                        } else {
-                                                            selectedIds - hit
-                                                        }
-                                                        lastHitId = hit
-                                                        if (hapticEnabled) {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = { lastHitId = null },
-                                                onDragCancel = { lastHitId = null },
-                                                onHorizontalDrag = { change, _ ->
-                                                    val hit = findTokenAt(change.position)
-                                                    if (hit != null && hit != lastHitId) {
-                                                        selectedIds = if (sweepTargetState) {
-                                                            selectedIds + hit
-                                                        } else {
-                                                            selectedIds - hit
-                                                        }
-                                                        lastHitId = hit
-                                                        if (hapticEnabled) {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        }
-                                        .pointerInput(rawText, segmentMode, "long_drag") {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { offset ->
-                                                    val hit = findTokenAt(offset)
-                                                    if (hit != null) {
-                                                        sweepTargetState = hit !in selectedIds
-                                                        selectedIds = if (sweepTargetState) {
-                                                            selectedIds + hit
-                                                        } else {
-                                                            selectedIds - hit
-                                                        }
-                                                        lastHitId = hit
-                                                        if (hapticEnabled) {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = { lastHitId = null },
-                                                onDragCancel = { lastHitId = null },
-                                                onDrag = { change, _ ->
-                                                    change.consume()
-                                                    val hit = findTokenAt(change.position)
-                                                    if (hit != null && hit != lastHitId) {
-                                                        selectedIds = if (sweepTargetState) {
-                                                            selectedIds + hit
-                                                        } else {
-                                                            selectedIds - hit
-                                                        }
-                                                        lastHitId = hit
-                                                        if (hapticEnabled) {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        },
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .then(gestureModifier),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
                                     selectableTokens.forEach { token ->
                                         val isSelected = token.id in selectedIds
@@ -622,15 +763,15 @@ private fun WordChip(
     Box(
         modifier = Modifier
             .onGloballyPositioned { coords -> onPositioned(coords.boundsInParent()) }
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
             text = token.text,
             color = textColor,
-            fontSize = 14.sp,
+            fontSize = 15.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -654,16 +795,16 @@ private fun EntityPortalCard(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (entity.type == EntityType.COLOR_HEX) {
                 val parsed = runCatching { Color(android.graphics.Color.parseColor(entity.value)) }
                     .getOrDefault(tint)
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(parsed)
                         .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
@@ -671,7 +812,7 @@ private fun EntityPortalCard(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(tint.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
@@ -680,12 +821,12 @@ private fun EntityPortalCard(
                         imageVector = icon,
                         contentDescription = entity.type.badge,
                         tint = tint,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            Column(modifier = Modifier.width(142.dp)) {
+            Column(modifier = Modifier.width(136.dp)) {
                 Text(
                     text = entity.title,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -902,7 +1043,7 @@ private fun ToolbarPill(
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {

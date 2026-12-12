@@ -86,6 +86,33 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Direct Share & System Text Selection intake ("分享图片/文字 -> 星门" & 划词菜单 "星门炸词") -->
+        <activity
+            android:name=".ui.ShareIntakeActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/share_intake_label"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=":portal"
+            android:theme="@style/Theme.GalaxyPortal.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Full-screen Portal Overlay hosted over the frozen captured screen -->
         <activity
             android:name=".ui.PortalOverlayActivity"

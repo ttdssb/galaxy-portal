@@ -26,9 +26,9 @@ if %errorlevel% neq 0 (
 )
 
 if not exist dist mkdir dist
-copy /Y "app\build\outputs\apk\release\app-release.apk" "dist\GalaxyPortal-v1.1.0.apk" >nul
+copy /Y "app\build\outputs\apk\release\app-release.apk" "dist\GalaxyPortal-v2.0.0.apk" >nul
 echo.
 echo ==================================================
-echo   编译成功！APK 位于：dist\GalaxyPortal-v1.1.0.apk
+echo   编译成功！APK 位于：dist\GalaxyPortal-v2.0.0.apk
 echo ==================================================
 pause

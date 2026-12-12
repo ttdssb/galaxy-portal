@@ -36,24 +36,30 @@ jobs:
       - name: Rename APK artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/GalaxyPortal-v1.1.0.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/GalaxyPortal-v2.0.0.apk
           ls -lh dist/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: GalaxyPortal-Android-APK
-          path: dist/GalaxyPortal-v1.1.0.apk
+          path: dist/GalaxyPortal-v2.0.0.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: "星门 Galaxy Portal v1.1.0"
+          tag_name: v2.0.0
+          name: "星门 Galaxy Portal v2.0.0（小米传送门交互重构版）"
+          make_latest: true
           body: |
-            三星 Galaxy 手机全屏传送门（One UI 融合质感，免 Root，纯离线中文 OCR + 离线扫码）：
-            - **零悬浮窗整合进三星自带侧屏面板**：无强制无障碍快捷悬浮球，内置独立悬浮把手默认关闭，把「星门触发」拖入三星自带侧边栏即可无缝识屏（内置侧屏面板自动退场检测）
-            - **全屏炸词取字**：无障碍视图树 + 纯离线 ML Kit 中文 OCR 融合，支持智能分词/逐字拆分、横向及长按滑动连选、免 Key 在线中英互译与 9 大搜索引擎直达
-            - **画面点选 & 提图识图**：支持直接点选画面文字块/二维码，自动发现页面图片并支持自由框选、存相册、局部图内 OCR、扫码与搜同款
-            - **智能直达卡片**：自动识别二维码、网址、B站 BV 号、快递单号、电话、邮箱、地址导航、《影视/书名》、淘口令与十六进制色值
-          files: dist/GalaxyPortal-v1.1.0.apk
+            ### ✨ v2.0.0 重大更新：全面向小米澎湃 OS 传送门交互对齐
+            - **原画面直选交互（不再遮挡屏幕）**：呼出后停留在冻结原画面上——**点哪段字原地弹出那段字的炸词气泡，点哪张图原地弹出高清提图预览，手指在画面上随手一划即可自由框选任意区域**。
+            - **更丝滑的单指连续划选炸词**：小气泡内默认开启单指跨行连贯区间划选，新增顶部实时选中预览条、标点开关与「复制后自动关闭」选项。
+            - **全屏原位覆盖翻译**：底部小米悬浮胶囊栏一键开启全屏批量翻译，自动采样原文背景色，将译文直接覆盖渲染在原句位置上（支持原文/译文对照与中英互切）。
+            - **纯本地视觉图片卡片检测**：即使在小红书、微信公众号网页、WebView 等无 `ImageView` 节点的页面也能自动发现并标注「提图」入口。
+            - **2K 屏 OCR 提速 & 更快触发**：2K+ 屏智能缩放到 1080p 跑离线中文 OCR（速度提升约 40%，原图保留无损裁剪）；新增 **音量上+下键同时按零延迟秒出**、**侧屏面板退场延迟微调滑块**，以及 **系统分享图片/文字直进星门 & 划词菜单直达**。
+            - **零悬浮窗纯净体验**：无强制无障碍悬浮球，直接拖入三星自带侧屏面板或配合 One Hand Operation+ / 音量组合键使用。
+
+            ### 📥 安装说明
+            直接下载下方 `GalaxyPortal-v2.0.0.apk`（适用于 `arm64-v8a` Android 11+ 三星手机，纯离线中文 OCR + 扫码，无需 Google Play 服务）。
+          files: dist/GalaxyPortal-v2.0.0.apk
